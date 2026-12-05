@@ -3,6 +3,7 @@ module dieza.net/sso
 go 1.27.4
 
 require (
+	github.com/go-chi/chi/v5 v5.5.0
 	github.com/jackc/pgx/v5 v5.7.2
 	github.com/ory/fosite v0.49.0
 )

@@ -10,7 +10,8 @@ REV="$(git rev-parse --short HEAD)"
 go vet ./... && go test -p 1 -count=1 ./... >/dev/null
 GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.version=$REV" -o bin/sso-linux ./cmd/sso
 
-scp bin/sso-linux "$HOST:/tmp/sso.new" schema.hcl "$HOST:/tmp/sso-schema.hcl"
+scp -q bin/sso-linux "$HOST:/tmp/sso.new"
+scp -q schema.hcl "$HOST:/tmp/sso-schema.hcl"
 ssh "$HOST" 'set -e
   [ -f /opt/dieza-sso/sso ] && sudo cp -p /opt/dieza-sso/sso /opt/dieza-sso/sso.prev
   sudo install -m 0755 /tmp/sso.new /opt/dieza-sso/sso

@@ -1,0 +1,5 @@
+sso/bin/
+sso/.env
+sso/*.pem
+sso/keys/
+.hermes/

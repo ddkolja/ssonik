@@ -67,6 +67,9 @@ func (s *Store) GetClient(ctx context.Context, id string) (fosite.Client, error)
 		c.Redirect = append(c.Redirect, uri)
 	}
 	c.Grants, c.Responses, c.Scopes, c.Audience = strings.Fields(grants), strings.Fields(responses), strings.Fields(scopes), strings.Fields(audience)
+	if len(c.Audience) == 0 {
+		c.Audience = []string{id} // по умолчанию токен выдаётся для самого клиента
+	}
 	return c, rows.Err()
 }
 

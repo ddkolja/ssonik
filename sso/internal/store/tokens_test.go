@@ -67,11 +67,14 @@ func TestRefreshRotateAndRevoke(t *testing.T) {
 	if err := s.CreateAccessTokenSession(ctx, "at1", newReq(t, s, "r1")); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.RotateRefreshToken(ctx, "r1", "rt2"); err != nil {
+	if err := s.RotateRefreshToken(ctx, "r1", "rt1"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.GetRefreshTokenSession(ctx, "rt1", emptySess()); !errors.Is(err, fosite.ErrNotFound) {
-		t.Fatalf("старый refresh должен быть недоступен: %v", err)
+	if _, err := s.GetAccessTokenSession(ctx, "at1", emptySess()); !errors.Is(err, fosite.ErrNotFound) {
+		t.Fatalf("access после ротации: %v", err)
+	}
+	if r, err := s.GetRefreshTokenSession(ctx, "rt1", emptySess()); !errors.Is(err, fosite.ErrInactiveToken) || r == nil {
+		t.Fatalf("старый refresh должен вернуть ErrInactiveToken с requester: %v %v", r, err)
 	}
 	if err := s.RevokeAccessToken(ctx, "r1"); err != nil {
 		t.Fatal(err)

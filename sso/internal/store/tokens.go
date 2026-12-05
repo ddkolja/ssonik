@@ -138,7 +138,8 @@ func (s *Store) GetRefreshTokenSession(ctx context.Context, sig string, sess fos
 		return req, err
 	}
 	if inv {
-		return nil, fosite.ErrNotFound
+		// requester нужен fosite для отзыва всей цепочки при повторном использовании
+		return req, fosite.ErrInactiveToken
 	}
 	return req, nil
 }
@@ -147,8 +148,13 @@ func (s *Store) DeleteRefreshTokenSession(ctx context.Context, sig string) error
 	return s.exec(ctx, `DELETE FROM sso_refresh_token WHERE signature=$1`, sig)
 }
 
+// RotateRefreshToken вызывается fosite до выдачи новой пары: sig — подпись СТАРОГО refresh-токена.
+// Гасим его и access-токены этого запроса; повторное предъявление старого даст ErrInactiveToken.
 func (s *Store) RotateRefreshToken(ctx context.Context, requestID, sig string) error {
-	return s.exec(ctx, `UPDATE sso_refresh_token SET invalidated=true WHERE request_id=$1 AND signature<>$2`, requestID, sig)
+	if err := s.exec(ctx, `UPDATE sso_refresh_token SET invalidated=true WHERE signature=$1`, sig); err != nil {
+		return err
+	}
+	return s.exec(ctx, `UPDATE sso_access_token SET invalidated=true WHERE request_id=$1`, requestID)
 }
 
 func (s *Store) RevokeAccessToken(ctx context.Context, requestID string) error {

@@ -195,3 +195,7 @@ func TestReturnToAllowlist(t *testing.T) {
 	}
 	_ = context.Background()
 }
+
+func chiRouter(h *Handler) http.Handler            { r := chi.NewRouter(); h.Routes(r); return r }
+func httptestRecorder() *httptest.ResponseRecorder { return httptest.NewRecorder() }
+func newReq(method, target string) *http.Request   { return httptest.NewRequest(method, target, nil) }

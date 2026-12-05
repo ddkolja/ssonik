@@ -35,13 +35,18 @@ type Handler struct {
 	st     *store.Store
 	mailer Mailer
 	secure bool
+	google bool
+	apple  bool
 }
 
 func NewHandler(cfg *config.Config, st *store.Store, m Mailer) *Handler {
-	return &Handler{cfg: cfg, st: st, mailer: m, secure: strings.HasPrefix(cfg.PublicURL, "https://")}
+	h := &Handler{cfg: cfg, st: st, mailer: m, secure: strings.HasPrefix(cfg.PublicURL, "https://")}
+	h.setupGoth()
+	return h
 }
 
 func (h *Handler) Routes(r chi.Router) {
+	h.mountGoth(r)
 	r.Get("/login", h.page)
 	r.Get("/login/telegram", h.telegram)
 	r.With(httpapi.RateLimit(10)).Post("/login/email/send", h.emailSend)
@@ -57,8 +62,12 @@ func randString() string {
 }
 
 func (h *Handler) setCookie(w http.ResponseWriter, name, value string, maxAge int) {
+	site := http.SameSiteLaxMode
+	if name == returnToCookie && h.secure {
+		site = http.SameSiteNoneMode // callback Apple — кросс-сайтовый POST
+	}
 	http.SetCookie(w, &http.Cookie{Name: name, Value: value, Path: "/", MaxAge: maxAge,
-		HttpOnly: true, Secure: h.secure, SameSite: http.SameSiteLaxMode})
+		HttpOnly: true, Secure: h.secure, SameSite: site})
 }
 
 // startSession создаёт сессию SSO и ставит cookie.
@@ -102,7 +111,7 @@ func (h *Handler) page(w http.ResponseWriter, r *http.Request) {
 	}
 	renderLogin(w, loginData{
 		CSRF: csrf, ReturnTo: rt, TelegramBot: h.cfg.TelegramBotName, PublicURL: h.cfg.PublicURL,
-		Google: h.cfg.GoogleClientID != "", Apple: h.cfg.AppleClientID != "",
+		Google: h.google, Apple: h.apple,
 	})
 }
 

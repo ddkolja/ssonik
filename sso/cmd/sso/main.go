@@ -25,7 +25,11 @@ import (
 	"dieza.net/sso/internal/store"
 )
 
+// version задаётся при сборке: -ldflags "-X main.version=<git-хэш>".
+var version = "dev"
+
 const usage = `использование:
+  sso version
   sso serve
   sso client add -id ID [-name N] [-public] -redirect URI [-redirect URI...] [-scopes "..."] [-audience A]
   sso client list
@@ -38,6 +42,8 @@ func main() {
 	}
 	var err error
 	switch os.Args[1] {
+	case "version":
+		fmt.Println(version)
 	case "serve":
 		err = serve()
 	case "client":

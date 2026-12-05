@@ -41,7 +41,11 @@ func (s *SMTP) Send(to string, msg []byte) error {
 		return err
 	}
 	defer c.Close()
-	if ok, _ := c.Extension("STARTTLS"); ok {
+	// Локальный MTA (127.0.0.1 / ::1 / localhost) без учётных данных: трафик не покидает сервер,
+	// у postfix там самоподписанный сертификат — шифровать нечего. Для любого другого адреса TLS проверяется.
+	ip := net.ParseIP(host)
+	local := (host == "localhost" || (ip != nil && ip.IsLoopback())) && s.User == ""
+	if ok, _ := c.Extension("STARTTLS"); ok && !local {
 		if err := c.StartTLS(&tls.Config{ServerName: host}); err != nil {
 			return fmt.Errorf("starttls: %w", err)
 		}

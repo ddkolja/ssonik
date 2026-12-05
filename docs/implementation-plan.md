@@ -209,7 +209,7 @@ omr/
   	c := &Config{
   		Issuer:      env("SSO_ISSUER", "https://sso.dieza.net"),
   		PublicURL:   env("SSO_PUBLIC_URL", "https://sso.dieza.net"),
-  		Listen:      env("SSO_LISTEN", ":8150"),
+  		Listen:      env("SSO_LISTEN", ":8160"),
   		DatabaseURL: os.Getenv("SSO_DATABASE_URL"),
   		GlobalSecret: os.Getenv("SSO_GLOBAL_SECRET"),
   		KeyDir:      env("SSO_KEY_DIR", "/var/lib/dieza-sso/keys"),
@@ -368,7 +368,7 @@ omr/
   (`pgxpool.New`), ключи, store, provider, роутер, `http.Server{ReadHeaderTimeout: 10s}`;
   `signal.NotifyContext(SIGINT, SIGTERM)` → `srv.Shutdown(ctx 10s)`.
 - **Проверка:** `SSO_DATABASE_URL=... SSO_GLOBAL_SECRET=$(openssl rand -hex 32) go run ./cmd/sso serve`
-  → в лог `sso listening on :8150`; `curl -sf localhost:8150/healthz` → `{"ok":true}`; Ctrl-C
+  → в лог `sso listening on :8160`; `curl -sf localhost:8160/healthz` → `{"ok":true}`; Ctrl-C
   завершает процесс с кодом 0.
 
 ---
@@ -933,7 +933,7 @@ omr/
     `code_challenge_methods_supported:["S256"]`,
     `token_endpoint_auth_methods_supported:["client_secret_basic","client_secret_post","none"]`.
 - **Проверка:** `go test ./internal/oidc -run 'TestDiscovery|TestUserInfo|TestRevoke' -v` → `PASS`;
-  `curl -s localhost:8150/.well-known/openid-configuration | jq -e '.issuer=="https://sso.dieza.net"'`.
+  `curl -s localhost:8160/.well-known/openid-configuration | jq -e '.issuer=="https://sso.dieza.net"'`.
 
 ### P3-05. Роутер и middleware
 - **Файлы:** `internal/httpapi/router.go`, `middleware.go`.
@@ -1067,9 +1067,9 @@ omr/
 - **Действие:** `make db` (создать dev-БД + применить `schema.hcl` + сид клиентов), `make run`.
 - **Проверка:**
   ```sh
-  curl -sf localhost:8150/healthz
-  curl -s localhost:8150/.well-known/openid-configuration | jq -r .issuer
-  curl -s localhost:8150/oauth2/keys | jq -e '.keys[0].kid'
+  curl -sf localhost:8160/healthz
+  curl -s localhost:8160/.well-known/openid-configuration | jq -r .issuer
+  curl -s localhost:8160/oauth2/keys | jq -e '.keys[0].kid'
   ```
 
 ### P5-03. Makefile
@@ -1137,7 +1137,7 @@ omr/
 
 ### P6-04. nginx-вхост и DNS
 - **Файлы:** `sso/deploy/nginx-sso.conf`.
-- **Действие:** скопировать стиль `omr.dieza.net` (proxy на `127.0.0.1:8150`, TLS, HSTS,
+- **Действие:** скопировать стиль `omr.dieza.net` (proxy на `127.0.0.1:8160`, TLS, HSTS,
   `limit_req_zone $binary_remote_addr zone=sso_login:10m rate=10r/m` для `/login/email/send`,
   `/oauth2/token`; `client_max_body_size 1m`; `proxy_set_header X-Forwarded-For/Proto`).
   DNS `sso.dieza.net` → A/AAAA на сервер (Cloudflare, прокси включён) — делает владелец.

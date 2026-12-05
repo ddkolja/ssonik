@@ -19,6 +19,6 @@ ssh "$HOST" 'set -e
   sudo systemctl restart dieza-sso
   sleep 2
   systemctl is-active dieza-sso
-  curl -sf http://127.0.0.1:8150/healthz'
+  curl -sf http://127.0.0.1:8160/healthz'
 echo "выложено $REV на $HOST"
 echo "схему применять отдельно: atlas schema apply --dry-run, затем без него (см. docs/implementation-plan.md P6-06)"

@@ -24,7 +24,7 @@ func Load() (*Config, error) {
 	c := &Config{
 		Issuer:             env("SSO_ISSUER", "https://sso.dieza.net"),
 		PublicURL:          env("SSO_PUBLIC_URL", "https://sso.dieza.net"),
-		Listen:             env("SSO_LISTEN", ":8150"),
+		Listen:             env("SSO_LISTEN", ":8160"),
 		DatabaseURL:        os.Getenv("SSO_DATABASE_URL"),
 		GlobalSecret:       os.Getenv("SSO_GLOBAL_SECRET"),
 		KeyDir:             env("SSO_KEY_DIR", "/var/lib/dieza-sso/keys"),

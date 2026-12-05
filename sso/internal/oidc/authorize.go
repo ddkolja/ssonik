@@ -100,8 +100,8 @@ func copyMap(m map[string]interface{}) map[string]interface{} {
 	return c
 }
 
-// safeReturnTo допускает только путь /oauth2/auth на нашем хосте (относительный).
-func safeReturnTo(v string) string {
+// SafeReturnTo допускает только путь /oauth2/auth на нашем хосте (относительный).
+func SafeReturnTo(v string) string {
 	u, err := url.Parse(v)
 	if err != nil || u.Host != "" || u.Scheme != "" || !strings.HasPrefix(u.Path, "/oauth2/auth") || strings.HasPrefix(v, "//") {
 		return "/"

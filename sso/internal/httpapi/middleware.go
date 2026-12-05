@@ -86,3 +86,8 @@ func (l *limiter) middleware(next http.Handler) http.Handler {
 		next.ServeHTTP(w, r)
 	})
 }
+
+// RateLimit — middleware «perMinute запросов в минуту на IP».
+func RateLimit(perMinute int) func(http.Handler) http.Handler {
+	return newLimiter(perMinute).middleware
+}

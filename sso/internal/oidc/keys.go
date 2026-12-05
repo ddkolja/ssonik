@@ -19,6 +19,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/go-jose/go-jose/v3"
 )
 
 // Keys хранит RSA-ключи подписи: активный (последний созданный) и прежние для JWKS.
@@ -99,6 +101,14 @@ func (k *Keys) Current(context.Context) (interface{}, error) {
 	k.mu.RLock()
 	defer k.mu.RUnlock()
 	return k.priv, nil
+}
+
+// SigningKey — активный ключ как JWK с kid: fosite кладёт kid в заголовок JWT, а kid и ключ
+// берутся под одной блокировкой, поэтому всегда согласованы (в том числе при ротации).
+func (k *Keys) SigningKey(context.Context) (interface{}, error) {
+	k.mu.RLock()
+	defer k.mu.RUnlock()
+	return &jose.JSONWebKey{Key: k.priv, KeyID: k.kid, Algorithm: "RS256", Use: "sig"}, nil
 }
 
 func (k *Keys) KID() string {

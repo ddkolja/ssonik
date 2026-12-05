@@ -13,7 +13,7 @@ import (
 
 // NewProvider собирает fosite: authorization code + PKCE, refresh, OIDC, revoke, introspect.
 func NewProvider(cfg *config.Config, st *store.Store, keys *Keys) fosite.OAuth2Provider {
-	keyGetter := func(ctx context.Context) (interface{}, error) { return keys.Current(ctx) }
+	keyGetter := func(ctx context.Context) (interface{}, error) { return keys.SigningKey(ctx) }
 	fc := &fosite.Config{
 		AccessTokenLifespan:         cfg.AccessTTL,
 		RefreshTokenLifespan:        cfg.RefreshTTL,

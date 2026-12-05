@@ -59,8 +59,11 @@ func (s *Store) getToken(ctx context.Context, table, keyCol, key string, session
 	if time.Now().After(r.expiresAt) {
 		return nil, false, fosite.ErrNotFound
 	}
-	if err := json.Unmarshal(r.session, session); err != nil {
-		return nil, r.invalidated, fmt.Errorf("decode session: %w", err)
+	// fosite при revoke передаёт nil-сессию: нужны только ID и клиент
+	if session != nil {
+		if err := json.Unmarshal(r.session, session); err != nil {
+			return nil, r.invalidated, fmt.Errorf("decode session: %w", err)
+		}
 	}
 	cl, err := s.GetClient(ctx, r.clientID)
 	if err != nil {

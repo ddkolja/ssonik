@@ -8,8 +8,9 @@
 #   rollback         возвращает предыдущий бинарник из последней резервной копии (схема БД не откатывается)
 #   status           версия на проде, последние выкладки, состояние сервиса
 #
-# Трогает только SSO: /opt/dieza-sso/sso, dieza-sso.service, БД dieza_sso (:5433, только дамп).
-# Схема БД (schema.hcl) применяется вручную через Atlas — см. docs/implementation-plan.md P6-06.
+# Трогает только SSO: /opt/dieza-sso/sso, dieza-sso.service, БД dieza_sso (:5433).
+# Схема применяется декларативно: atlas schema diff → schema-lint → atlas schema apply (schema.hcl —
+# источник истины), поэтому изменения схемы обязаны быть expand/contract: откат возвращает только код.
 # Другие проекты на сервере не останавливаются и не перезапускаются.
 set -eu
 
@@ -132,17 +133,45 @@ runuser -u postgres -- "$PGBIN/pg_dump" -p "$PGPORT" -Fc "$PGDB" >"$dump"
 chmod 600 "$dump"
 ls -1t "$BACKUPS"/predeploy-*.dump 2>/dev/null | tail -n +"$((KEEP_DUMPS + 1))" | xargs -r rm -f
 
+# Схема: декларативный Atlas (schema.hcl — источник истины). План → гейт → apply.
+# Откат возвращает только код, поэтому изменения схемы обязаны быть expand/contract.
+[ -f schema.hcl ] || fail 'в пакете нет schema.hcl'
+url=$(grep -m1 '^SSO_DATABASE_URL=' "$ROOT/.env" 2>/dev/null | cut -d= -f2- || true)
+[ -n "$url" ] || fail 'в /opt/dieza-sso/.env нет SSO_DATABASE_URL'
+devurl=$(printf '%s' "$url" | sed 's#/dieza_sso\([?#]\)#/dieza_sso_dev\1#')
+[ "$devurl" != "$url" ] || fail 'не удалось вывести URL dev-БД из SSO_DATABASE_URL (ожидается .../dieza_sso?...)'
+atlas=${ATLAS:-/usr/local/bin/atlas}
+[ -x "$atlas" ] || fail "нет Atlas CLI ($atlas): поставьте последнюю бесплатную сборку на сервер"
+runuser -u postgres -- "$PGBIN/psql" -p "$PGPORT" -Atc "select 1 from pg_database where datname='dieza_sso_dev'" | grep -q 1 \
+    || fail 'нет пустой dev-БД dieza_sso_dev для Atlas (createdb -p 5433 dieza_sso_dev)'
+plan="$stage/schema-plan.sql"
+if ! "$atlas" schema diff --from "$url" --to "file://$PWD/schema.hcl" --dev-url "$devurl" \
+        --exclude atlas_schema_revisions >"$plan" 2>&1; then
+    mask <"$plan" >&2
+    fail 'schema diff не выполнился'
+fi
+mask <"$plan" >"$plan.masked" && mv -f "$plan.masked" "$plan"
+if grep -q '^Schemas are synced' "$plan"; then
+    say 'схема совпадает с schema.hcl'
+else
+    "$ROOT/deploy/ci/schema-lint.sh" "$plan" \
+        || fail 'schema-lint: в плане разрушающие изменения без /opt/dieza-sso/deploy/atlas/ALLOW_DESTRUCTIVE'
+    say 'применяю schema.hcl (Atlas schema apply)'
+    if ! "$atlas" schema apply --url "$url" --to "file://$PWD/schema.hcl" --dev-url "$devurl" \
+            --exclude atlas_schema_revisions --auto-approve >"$stage/schema-apply.log" 2>&1; then
+        mask <"$stage/schema-apply.log" >&2
+        fail 'schema apply не применился (дамп БД уже снят)'
+    fi
+    mask <"$stage/schema-apply.log"
+fi
+install -m 0644 schema.hcl "$ROOT/schema.hcl.new" && mv -f "$ROOT/schema.hcl.new" "$ROOT/schema.hcl"
+
 # Резервная копия бинарника; точка отката записывается в $STATE.
 if [ -f "$BIN" ]; then
     cp -p "$BIN" "${BIN}.pre-$sha7"
     ls -1t "${BIN}".pre-* 2>/dev/null | tail -n +"$((KEEP_BACKUPS + 1))" | xargs -r rm -f
 fi
 printf 'NEW=%s\nNEW7=%s\nPREV=%s\nDUMP=%s\nWHEN=%s\n' "$sha" "$sha7" "${prev:-}" "$dump" "$ts" >"$STATE"
-
-# Схема в пакете — только справочная копия для сверки; применяется вручную (Atlas).
-if [ -f schema.hcl ]; then
-    install -m 0644 schema.hcl "$ROOT/schema.hcl.new" && mv -f "$ROOT/schema.hcl.new" "$ROOT/schema.hcl"
-fi
 
 started=$(date '+%Y-%m-%d %H:%M:%S')
 say 'установка бинарника и перезапуск dieza-sso'

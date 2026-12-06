@@ -21,7 +21,8 @@ passwd -l "$USER_NAME" >/dev/null 2>&1 || :
 install -d -o root -g root -m 755 "$DEPLOY_DIR"
 install -o root -g root -m 755 "$here/ci-deploy.sh" "$DEPLOY_DIR/ci-deploy.sh"
 install -o root -g root -m 755 "$here/ci-entry.sh" "$DEPLOY_DIR/ci-entry.sh"
-install -o root -g root -m 755 "$here/schema-lint.sh" "$DEPLOY_DIR/schema-lint.sh"
+install -d -o root -g root -m 755 "$DEPLOY_DIR/ci"
+install -o root -g root -m 755 "$here/schema-lint.sh" "$DEPLOY_DIR/ci/schema-lint.sh"
 install -d -o root -g root -m 755 "$DEPLOY_DIR/atlas"
 install -d -o root -g root -m 700 /var/backups/dieza-sso
 

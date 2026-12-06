@@ -32,6 +32,7 @@ KEEP_BACKUPS=3
 
 say() { printf '[%s] %s\n' "$(date +%H:%M:%S)" "$*"; }
 fail() { say "ОШИБКА: $*"; exit 1; }
+mask() { sed 's#postgres://[^[:space:]"]*#<url>#g'; }
 
 [ "$(id -u)" = 0 ] || fail 'нужен root (вызывать через sudo)'
 cmd=${1:-}

@@ -13,7 +13,7 @@ import (
 func seedClient(t *testing.T) {
 	t.Helper()
 	ctx := context.Background()
-	if _, err := testPool.Exec(ctx, `INSERT INTO sso_client (id, hashed_secret, public) VALUES ('omr-web',$1,false)`, []byte("h")); err != nil {
+	if _, err := testPool.Exec(ctx, `INSERT INTO sso_client (client_id, hashed_secret, public) VALUES ('omr-web',$1,false)`, []byte("h")); err != nil {
 		t.Fatal(err)
 	}
 }

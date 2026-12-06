@@ -15,7 +15,7 @@ func TestCreateAndListClients(t *testing.T) {
 		t.Fatalf("secret=%q err=%v", secret, err)
 	}
 	var hash []byte
-	if err := testPool.QueryRow(ctx, `SELECT hashed_secret FROM sso_client WHERE id='omr-web'`).Scan(&hash); err != nil {
+	if err := testPool.QueryRow(ctx, `SELECT hashed_secret FROM sso_client WHERE client_id='omr-web'`).Scan(&hash); err != nil {
 		t.Fatal(err)
 	}
 	want := sha256.Sum256([]byte(secret))

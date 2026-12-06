@@ -59,11 +59,11 @@ func newEnv(t *testing.T) *env {
 		if public {
 			hash = []byte{}
 		}
-		if _, err := pool.Exec(ctx, `INSERT INTO sso_client (id, name, hashed_secret, public, grant_types, scopes)
+		if _, err := pool.Exec(ctx, `INSERT INTO sso_client (client_id, name, hashed_secret, public, grant_types, scopes)
 			VALUES ($1,$1,$2,$3,'authorization_code refresh_token','openid profile email offline_access')`, id, hash, public); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := pool.Exec(ctx, `INSERT INTO sso_client_redirect VALUES ($1,$2)`, id, cbURL); err != nil {
+		if _, err := pool.Exec(ctx, `INSERT INTO sso_client_redirect (client_id, uri) VALUES ($1,$2)`, id, cbURL); err != nil {
 			t.Fatal(err)
 		}
 	}

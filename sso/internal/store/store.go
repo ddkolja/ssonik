@@ -46,7 +46,7 @@ func (s *Store) GetClient(ctx context.Context, id string) (fosite.Client, error)
 	c := &client{ID: id}
 	var grants, responses, scopes, audience string
 	err := s.pool.QueryRow(ctx, `SELECT name, hashed_secret, public, grant_types, response_types, scopes, audience
-		FROM sso_client WHERE id=$1`, id).
+		FROM sso_client WHERE client_id=$1`, id).
 		Scan(&c.Name, &c.Secret, &c.Public, &grants, &responses, &scopes, &audience)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, fosite.ErrNotFound

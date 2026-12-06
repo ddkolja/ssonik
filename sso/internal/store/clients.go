@@ -48,7 +48,7 @@ func (s *Store) CreateClient(ctx context.Context, c ClientSpec) (string, error) 
 		return "", err
 	}
 	defer tx.Rollback(ctx)
-	if _, err := tx.Exec(ctx, `INSERT INTO sso_client (id, name, hashed_secret, public, grant_types, scopes, audience)
+	if _, err := tx.Exec(ctx, `INSERT INTO sso_client (client_id, name, hashed_secret, public, grant_types, scopes, audience)
 		VALUES ($1,$2,$3,$4,$5,$6,$7)`, c.ID, c.Name, hash, c.Public, c.Grants, c.Scopes, c.Audience); err != nil {
 		return "", err
 	}
@@ -61,9 +61,10 @@ func (s *Store) CreateClient(ctx context.Context, c ClientSpec) (string, error) 
 }
 
 func (s *Store) ListClients(ctx context.Context) ([]ClientInfo, error) {
-	rows, err := s.pool.Query(ctx, `SELECT c.id, c.name, c.scopes, c.public,
+	rows, err := s.pool.Query(ctx, `SELECT c.client_id, c.name, c.scopes, c.public,
 		coalesce(array_agg(r.uri ORDER BY r.uri) FILTER (WHERE r.uri IS NOT NULL), '{}')
-		FROM sso_client c LEFT JOIN sso_client_redirect r ON r.client_id=c.id GROUP BY c.id ORDER BY c.id`)
+		FROM sso_client c LEFT JOIN sso_client_redirect r ON r.client_id=c.client_id
+		GROUP BY c.client_id, c.name, c.scopes, c.public ORDER BY c.client_id`)
 	if err != nil {
 		return nil, err
 	}

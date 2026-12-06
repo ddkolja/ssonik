@@ -44,12 +44,12 @@ func newTestStore(t *testing.T) *Store {
 func TestGetClient(t *testing.T) {
 	s := newTestStore(t)
 	ctx := context.Background()
-	_, err := testPool.Exec(ctx, `INSERT INTO sso_client (id, name, hashed_secret, public, scopes)
+	_, err := testPool.Exec(ctx, `INSERT INTO sso_client (client_id, name, hashed_secret, public, scopes)
 		VALUES ('omr-web','OMR',$1,false,'openid profile email offline_access')`, []byte("hash"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = testPool.Exec(ctx, `INSERT INTO sso_client_redirect VALUES ('omr-web','https://omr.dieza.net/auth/callback')`)
+	_, err = testPool.Exec(ctx, `INSERT INTO sso_client_redirect (client_id, uri) VALUES ('omr-web','https://omr.dieza.net/auth/callback')`)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -1,0 +1,164 @@
+# CI/CD SSO: тесты на каждый push/PR; на push в main — сборка и выкладка на прод.
+# Секреты репозитория (Settings → Secrets and variables → Actions):
+#   DEPLOY_HOST, DEPLOY_USER (=sso-deploy), DEPLOY_SSH_KEY, DEPLOY_KNOWN_HOSTS
+#   TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID — необязательно, если нет — уведомление пропускается.
+# Серверная часть: sso/deploy/ci/{setup-server.sh,ci-entry.sh,ci-deploy.sh}.
+name: ci-cd
+
+on:
+  push:
+    branches: ['**']
+    # правки только документации не запускают тесты и не перевыкладывают прод
+    paths-ignore:
+      - 'docs/**'
+      - 'sso/docs/**'
+      - '**/*.md'
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: lint + test
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:19-alpine
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: dieza_sso_test
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      SSO_TEST_DATABASE_URL: postgres://postgres:postgres@localhost:5432/dieza_sso_test?sslmode=disable
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: sso/go.mod
+          cache-dependency-path: sso/go.sum
+      - name: Схема тестовой БД
+        run: |
+          set -eu
+          sudo apt-get update -qq && sudo apt-get install -y -qq postgresql-client
+          psql "$SSO_TEST_DATABASE_URL" -v ON_ERROR_STOP=1 -q -f sso/internal/store/schema.sql
+      - name: gofmt
+        working-directory: sso
+        run: |
+          out=$(gofmt -l .)
+          [ -z "$out" ] || { echo "Не отформатированы (gofmt):"; echo "$out"; exit 1; }
+      - name: go build / vet
+        working-directory: sso
+        run: |
+          go build ./...
+          go vet ./...
+      - name: go test
+        working-directory: sso
+        # пакеты делят одну тестовую БД и чистят её — параллельно нельзя
+        run: go test -p 1 -count=1 ./...
+
+  build:
+    name: сборка (linux/amd64)
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [test]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: sso/go.mod
+          cache-dependency-path: sso/go.sum
+      - name: Сборка и пакет
+        run: |
+          set -eu
+          cd sso
+          mkdir -p ../bundle/bin
+          GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -trimpath \
+            -ldflags "-s -w -X main.version=$GITHUB_SHA" -o ../bundle/bin/sso ./cmd/sso
+          cd ..
+          cp sso/schema.hcl bundle/
+          printf '%s' "$GITHUB_SHA" > bundle/VERSION
+          (cd bundle && find . -type f ! -name MANIFEST | sort | xargs sha256sum > MANIFEST)
+          tar -czf sso-bundle.tgz -C bundle .
+          ls -la sso-bundle.tgz
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sso-bundle
+          path: sso-bundle.tgz
+          retention-days: 14
+
+  deploy:
+    name: выкладка на прод
+    needs: [build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # Одновременно — только одна выкладка; новая ждёт предыдущую.
+    concurrency:
+      group: sso-production-deploy
+      cancel-in-progress: false
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: sso-bundle
+      - name: SSH
+        env:
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+        run: |
+          set -eu
+          [ -n "$DEPLOY_SSH_KEY" ] && [ -n "$DEPLOY_KNOWN_HOSTS" ] || { echo 'нет секретов DEPLOY_SSH_KEY / DEPLOY_KNOWN_HOSTS'; exit 1; }
+          install -d -m 700 ~/.ssh
+          printf '%s\n' "$DEPLOY_SSH_KEY" > ~/.ssh/id_deploy
+          chmod 600 ~/.ssh/id_deploy
+          printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > ~/.ssh/known_hosts
+      - name: Выкладка (пакет → сервер; health-check и автооткат на сервере)
+        env:
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+        run: |
+          set -eu
+          ssh -i ~/.ssh/id_deploy -o BatchMode=yes -o StrictHostKeyChecking=yes -o ServerAliveInterval=30 \
+            "$DEPLOY_USER@$DEPLOY_HOST" "deploy $GITHUB_SHA" < sso-bundle.tgz
+      - name: Состояние прода после выкладки
+        env:
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+        run: |
+          set -eu
+          out=$(ssh -i ~/.ssh/id_deploy -o BatchMode=yes -o StrictHostKeyChecking=yes "$DEPLOY_USER@$DEPLOY_HOST" status)
+          printf '%s\n' "$out"
+          printf '%s\n' "$out" | grep -q "$(printf '%s' "$GITHUB_SHA" | cut -c1-7) deploy" || { echo 'на проде не та версия'; exit 1; }
+          printf '%s\n' "$out" | grep -q '^active$' || { echo 'сервис не active'; exit 1; }
+
+  notify:
+    name: уведомление в Telegram
+    if: always() && github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [test, build, deploy]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Telegram
+        env:
+          TG_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TG_CHAT: ${{ secrets.TELEGRAM_CHAT_ID }}
+          T: ${{ needs.test.result }}
+          B: ${{ needs.build.result }}
+          D: ${{ needs.deploy.result }}
+          SHA: ${{ github.sha }}
+          AUTHOR: ${{ github.event.head_commit.author.name }}
+          MSG: ${{ github.event.head_commit.message }}
+          URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          [ -n "${TG_TOKEN:-}" ] && [ -n "${TG_CHAT:-}" ] || { echo 'Telegram не настроен, пропуск'; exit 0; }
+          if [ "$D" = success ]; then head="✅ SSO: выкладка прошла"
+          elif [ "$D" = failure ]; then head="❌ SSO: выкладка НЕ прошла (сервер откатил версию)"
+          else head="⚠️ SSO: выкладка не выполнена (тесты=$T сборка=$B)"; fi
+          first=$(printf '%s' "$MSG" | head -n 1)
+          text=$(printf '%s\n%s\n%s: %s\n%s' "$head" "$(printf '%s' "$SHA" | cut -c1-7) — $first" "автор" "$AUTHOR" "$URL")
+          curl -s -o /dev/null -w 'telegram http %{http_code}\n' --max-time 20 \
+            "https://api.telegram.org/bot${TG_TOKEN}/sendMessage" \
+            --data-urlencode "chat_id=${TG_CHAT}" --data-urlencode "text=${text}" --data-urlencode "disable_web_page_preview=true"

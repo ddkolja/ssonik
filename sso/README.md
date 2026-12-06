@@ -48,6 +48,10 @@ Dev-БД Atlas `dieza_sso_dev` обязана оставаться пустой.
 
 ## Данные
 
+- Новый пользователь, созданный без подтверждённой почты (Telegram, unverified Google, Apple relay),
+  получает `email_required=true`: authorize не выдаёт токены, пока почта не привязана на
+  `/login/email/required` (ссылка подтверждения несёт `user_id`, чужая почта не перехватывается).
+  Старые аккаунты (`email_required=false`) не затронуты.
 - Аккаунты OMR привязаны к SSO через `account_identity('sso', <uuid sso_user.id>)`:
   telegram-аккаунты — по совпадению telegram-id, WP-аккаунты — по `legacy_wp_id`.
 - Импорт WP-пользователей в SSO выполнен частично: только те, кто нужен OMR; массовый импорт

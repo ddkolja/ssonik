@@ -41,6 +41,11 @@ func (s *Server) Authorize(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/login?return_to="+url.QueryEscape(r.URL.RequestURI()), http.StatusFound)
 		return
 	}
+	// Новый аккаунт без подтверждённой почты: токены не выдаём, пока почта не привязана.
+	if user.EmailRequired {
+		http.Redirect(w, r, "/login/email/required?return_to="+url.QueryEscape(r.URL.RequestURI()), http.StatusFound)
+		return
+	}
 	// first-party клиенты: согласие автоматическое
 	for _, sc := range ar.GetRequestedScopes() {
 		ar.GrantScope(sc)

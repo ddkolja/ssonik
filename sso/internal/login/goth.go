@@ -107,11 +107,10 @@ func (h *Handler) gothCallback(name string) http.HandlerFunc {
 			http.Error(w, "Ошибка входа", http.StatusInternalServerError)
 			return
 		}
-		if err := h.startSession(w, r, u.ID); err != nil {
+		if err := h.finishLogin(w, r, u); err != nil {
 			http.Error(w, "Ошибка входа", http.StatusInternalServerError)
 			return
 		}
-		http.Redirect(w, r, h.returnTo(r), http.StatusFound)
 	}
 }
 

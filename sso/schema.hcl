@@ -105,6 +105,11 @@ table "sso_user" {
     null = false
     default = false
   }
+  column "email_required" {
+    type = boolean
+    null = false
+    default = false
+  }
   column "name" {
     type = text
     null = false
@@ -197,6 +202,10 @@ table "sso_login_token" {
     type = text
     null = false
   }
+  column "user_id" {
+    type = uuid
+    null = true
+  }
   column "expires_at" {
     type = timestamptz
     null = false
@@ -212,6 +221,11 @@ table "sso_login_token" {
   }
   primary_key {
     columns = [column.token_hash]
+  }
+  foreign_key "sso_login_token_user_fk" {
+    columns     = [column.user_id]
+    ref_columns = [table.sso_user.column.id]
+    on_delete   = CASCADE
   }
 }
 

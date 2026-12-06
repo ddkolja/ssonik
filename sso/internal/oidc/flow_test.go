@@ -119,6 +119,31 @@ func (e *env) authorize(t *testing.T, clientID string, withCookie bool, q url.Va
 	return w
 }
 
+func TestAuthorizeRequiresEmailForNewUsers(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	u, err := e.st.CreateUserWithIdentity(ctx, "telegram", "tg-9", "", false, "Без почты")
+	if err != nil {
+		t.Fatal(err)
+	}
+	tok, _, err := e.st.CreateSession(ctx, u.ID, time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.sess = tok
+	w := e.authorize(t, "omr-web", true, nil)
+	loc := w.Header().Get("Location")
+	if w.Code != http.StatusFound || !strings.HasPrefix(loc, "/login/email/required?return_to=") {
+		t.Fatalf("authorize без почты: %d %q", w.Code, loc)
+	}
+	// после подтверждения почты выдаётся обычный код
+	if err := e.st.AttachEmail(ctx, u.ID, "new@example.com"); err != nil {
+		t.Fatal(err)
+	}
+	w = e.authorize(t, "omr-web", true, nil)
+	codeFrom(t, w)
+}
+
 func (e *env) token(form url.Values) (*httptest.ResponseRecorder, map[string]any) {
 	r := httptest.NewRequest("POST", "/oauth2/token", strings.NewReader(form.Encode()))
 	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")

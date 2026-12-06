@@ -24,6 +24,7 @@ type User struct {
 	ID            string
 	Email         string
 	EmailVerified bool
+	EmailRequired bool
 	Name          string
 	LegacyWPID    *int64
 }
@@ -83,34 +84,48 @@ func (s *Store) DeleteUserSessions(ctx context.Context, userID string) error {
 // --- одноразовые ссылки входа по почте ---
 
 func (s *Store) CreateLoginToken(ctx context.Context, email string) (string, error) {
+	return s.createLoginToken(ctx, email, "")
+}
+
+// CreateLoginTokenForUser — ссылка, которая не входит в аккаунт по почте, а привязывает почту к userID.
+func (s *Store) CreateLoginTokenForUser(ctx context.Context, email, userID string) (string, error) {
+	return s.createLoginToken(ctx, email, userID)
+}
+
+func (s *Store) createLoginToken(ctx context.Context, email, userID string) (string, error) {
 	raw, h, err := randToken()
 	if err != nil {
 		return "", err
 	}
-	if err := s.exec(ctx, `INSERT INTO sso_login_token (token_hash, email, expires_at) VALUES ($1,$2,$3)`,
-		h, normEmail(email), time.Now().Add(loginTokenTTL)); err != nil {
+	var uid any
+	if userID != "" {
+		uid = userID
+	}
+	if err := s.exec(ctx, `INSERT INTO sso_login_token (token_hash, email, user_id, expires_at) VALUES ($1,$2,$3,$4)`,
+		h, normEmail(email), uid, time.Now().Add(loginTokenTTL)); err != nil {
 		return "", err
 	}
 	return raw, nil
 }
 
-func (s *Store) ConsumeLoginToken(ctx context.Context, raw string) (string, error) {
-	var email string
-	err := s.pool.QueryRow(ctx, `UPDATE sso_login_token SET used_at=now()
-		WHERE token_hash=$1 AND used_at IS NULL AND expires_at>now() RETURNING email`, hashToken(raw)).Scan(&email)
+// ConsumeLoginToken гасит токен и возвращает адрес; userID непустой, если токен привязывает почту.
+func (s *Store) ConsumeLoginToken(ctx context.Context, raw string) (email, userID string, err error) {
+	err = s.pool.QueryRow(ctx, `UPDATE sso_login_token SET used_at=now()
+		WHERE token_hash=$1 AND used_at IS NULL AND expires_at>now()
+		RETURNING email, coalesce(user_id::text,'')`, hashToken(raw)).Scan(&email, &userID)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return "", ErrTokenInvalid
+		return "", "", ErrTokenInvalid
 	}
-	return email, err
+	return email, userID, err
 }
 
 // --- пользователи и идентичности ---
 
-const userCols = `id::text, coalesce(email,''), email_verified, name, legacy_wp_id`
+const userCols = `id::text, coalesce(email,''), email_verified, email_required, name, legacy_wp_id`
 
 func scanUser(row pgx.Row) (*User, error) {
 	u := &User{}
-	err := row.Scan(&u.ID, &u.Email, &u.EmailVerified, &u.Name, &u.LegacyWPID)
+	err := row.Scan(&u.ID, &u.Email, &u.EmailVerified, &u.EmailRequired, &u.Name, &u.LegacyWPID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, ErrNotFound
 	}
@@ -122,7 +137,7 @@ func (s *Store) User(ctx context.Context, id string) (*User, error) {
 }
 
 func (s *Store) FindUserByIdentity(ctx context.Context, provider, subject string) (*User, error) {
-	return scanUser(s.pool.QueryRow(ctx, `SELECT u.id::text, coalesce(u.email,''), u.email_verified, u.name, u.legacy_wp_id
+	return scanUser(s.pool.QueryRow(ctx, `SELECT u.id::text, coalesce(u.email,''), u.email_verified, u.email_required, u.name, u.legacy_wp_id
 		FROM sso_identity i JOIN sso_user u ON u.id=i.user_id
 		WHERE i.provider=$1 AND i.subject=$2 AND u.deleted_at IS NULL`, provider, subject))
 }
@@ -170,8 +185,8 @@ func (s *Store) CreateUserWithIdentity(ctx context.Context, provider, subject, e
 		mail = email
 	}
 	var id string
-	err = tx.QueryRow(ctx, `INSERT INTO sso_user (email, email_verified, name) VALUES ($1,$2,$3) RETURNING id::text`,
-		mail, mail != nil, name).Scan(&id)
+	err = tx.QueryRow(ctx, `INSERT INTO sso_user (email, email_verified, email_required, name) VALUES ($1,$2,$3,$4) RETURNING id::text`,
+		mail, mail != nil, !verified, name).Scan(&id)
 	if err != nil {
 		if isUnique(err) && mail != nil {
 			return nil, ErrEmailTaken
@@ -194,6 +209,60 @@ func (s *Store) CreateUserWithIdentity(ctx context.Context, provider, subject, e
 }
 
 var ErrEmailTaken = errors.New("почта уже занята другим пользователем")
+
+// EmailTaken — адрес занят другим пользователем (кроме exceptUserID).
+func (s *Store) EmailTaken(ctx context.Context, email, exceptUserID string) (bool, error) {
+	var taken bool
+	err := s.pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM sso_user WHERE email=$1 AND id<>$2 AND deleted_at IS NULL)`,
+		normEmail(email), exceptUserID).Scan(&taken)
+	return taken, err
+}
+
+// AttachEmail привязывает подтверждённую почту к уже существующему пользователю (регистрация без почты).
+// Почту, занятую другим аккаунтом, не перехватываем: ErrEmailTaken.
+func (s *Store) AttachEmail(ctx context.Context, userID, email string) error {
+	email = normEmail(email)
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+	var other bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM sso_user WHERE email=$1 AND id<>$2 AND deleted_at IS NULL)`,
+		email, userID).Scan(&other); err != nil {
+		return err
+	}
+	if other {
+		return ErrEmailTaken
+	}
+	ct, err := tx.Exec(ctx, `UPDATE sso_user SET email=$2, email_verified=true, email_required=false, updated_at=now() WHERE id=$1`,
+		userID, email)
+	if err != nil {
+		if isUnique(err) {
+			return ErrEmailTaken
+		}
+		return err
+	}
+	if ct.RowsAffected() == 0 {
+		return ErrNotFound
+	}
+	// identity email — чтобы последующий вход по почте находил этого же пользователя
+	if _, err := tx.Exec(ctx, `INSERT INTO sso_identity (provider, subject, user_id, email, email_verified)
+		VALUES ('email',$1,$2,$1,true) ON CONFLICT (provider, subject) DO NOTHING`, email, userID); err != nil {
+		if isUnique(err) {
+			return ErrEmailTaken
+		}
+		return err
+	}
+	var owner string
+	if err := tx.QueryRow(ctx, `SELECT user_id::text FROM sso_identity WHERE provider='email' AND subject=$1`, email).Scan(&owner); err != nil {
+		return err
+	}
+	if owner != userID {
+		return ErrEmailTaken
+	}
+	return tx.Commit(ctx)
+}
 
 func isUnique(err error) bool {
 	var pe *pgconn.PgError

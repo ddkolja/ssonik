@@ -81,6 +81,7 @@ CREATE TABLE public.sso_identity (
 CREATE TABLE public.sso_login_token (
     token_hash bytea NOT NULL,
     email text NOT NULL,
+    user_id uuid,
     expires_at timestamp with time zone NOT NULL,
     used_at timestamp with time zone,
     created_at timestamp with time zone DEFAULT now() NOT NULL
@@ -144,6 +145,7 @@ CREATE TABLE public.sso_user (
     legacy_wp_id bigint,
     email text,
     email_verified boolean DEFAULT false NOT NULL,
+    email_required boolean DEFAULT false NOT NULL,
     name text DEFAULT ''::text NOT NULL,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
@@ -218,4 +220,7 @@ ALTER TABLE ONLY public.sso_identity
 
 ALTER TABLE ONLY public.sso_session
     ADD CONSTRAINT sso_session_user_fk FOREIGN KEY (user_id) REFERENCES public.sso_user(id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY public.sso_login_token
+    ADD CONSTRAINT sso_login_token_user_fk FOREIGN KEY (user_id) REFERENCES public.sso_user(id) ON DELETE CASCADE;
 

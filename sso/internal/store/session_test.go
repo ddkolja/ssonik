@@ -14,14 +14,14 @@ func TestLoginTokenSingleUse(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	email, err := s.ConsumeLoginToken(ctx, raw)
-	if err != nil || email != "a@example.com" {
-		t.Fatalf("email=%q err=%v", email, err)
+	email, uid, err := s.ConsumeLoginToken(ctx, raw)
+	if err != nil || email != "a@example.com" || uid != "" {
+		t.Fatalf("email=%q uid=%q err=%v", email, uid, err)
 	}
-	if _, err := s.ConsumeLoginToken(ctx, raw); !errors.Is(err, ErrTokenInvalid) {
+	if _, _, err := s.ConsumeLoginToken(ctx, raw); !errors.Is(err, ErrTokenInvalid) {
 		t.Fatalf("повторное использование: %v", err)
 	}
-	if _, err := s.ConsumeLoginToken(ctx, "bogus"); !errors.Is(err, ErrTokenInvalid) {
+	if _, _, err := s.ConsumeLoginToken(ctx, "bogus"); !errors.Is(err, ErrTokenInvalid) {
 		t.Fatalf("левый токен: %v", err)
 	}
 }
@@ -33,8 +33,57 @@ func TestLoginTokenExpired(t *testing.T) {
 	if _, err := testPool.Exec(ctx, `UPDATE sso_login_token SET expires_at = now() - interval '1 second'`); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.ConsumeLoginToken(ctx, raw); !errors.Is(err, ErrTokenInvalid) {
+	if _, _, err := s.ConsumeLoginToken(ctx, raw); !errors.Is(err, ErrTokenInvalid) {
 		t.Fatalf("просроченный токен: %v", err)
+	}
+}
+
+func TestCreateUserRequiresEmail(t *testing.T) {
+	s := newTestStore(t)
+	ctx := context.Background()
+	tg, err := s.CreateUserWithIdentity(ctx, "telegram", "t-1", "", false, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !tg.EmailRequired || tg.EmailVerified {
+		t.Fatalf("telegram без почты: required=%v verified=%v", tg.EmailRequired, tg.EmailVerified)
+	}
+	em, err := s.CreateUserWithIdentity(ctx, "email", "e@example.com", "e@example.com", true, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if em.EmailRequired || !em.EmailVerified {
+		t.Fatalf("вход по почте: required=%v verified=%v", em.EmailRequired, em.EmailVerified)
+	}
+}
+
+func TestAttachEmail(t *testing.T) {
+	s := newTestStore(t)
+	ctx := context.Background()
+	u, err := s.CreateUserWithIdentity(ctx, "telegram", "t-2", "", false, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.AttachEmail(ctx, u.ID, "X@Example.com"); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.User(ctx, u.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Email != "x@example.com" || !got.EmailVerified || got.EmailRequired {
+		t.Fatalf("после привязки: %+v", got)
+	}
+	if v, err := s.FindUserByIdentity(ctx, "email", "x@example.com"); err != nil || v.ID != u.ID {
+		t.Fatalf("identity email: %v %v", v, err)
+	}
+	// занятую почту не перехватываем
+	u2, err := s.CreateUserWithIdentity(ctx, "telegram", "t-3", "", false, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.AttachEmail(ctx, u2.ID, "x@example.com"); !errors.Is(err, ErrEmailTaken) {
+		t.Fatalf("чужую почту привязали: %v", err)
 	}
 }
 

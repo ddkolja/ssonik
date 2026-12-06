@@ -172,8 +172,10 @@ func TestTelegramLogin(t *testing.T) {
 	req.AddCookie(&http.Cookie{Name: "sso_return_to", Value: url.QueryEscape("/oauth2/auth?client_id=x")})
 	w := httptest.NewRecorder()
 	r.ServeHTTP(w, req)
-	if w.Code != 302 || w.Header().Get("Location") != "/oauth2/auth?client_id=x" {
-		t.Fatalf("telegram: %d %q", w.Code, w.Header().Get("Location"))
+	// новый аккаунт без почты сначала обязан её указать
+	want := "/login/email/required?return_to=" + url.QueryEscape("/oauth2/auth?client_id=x")
+	if w.Code != 302 || w.Header().Get("Location") != want {
+		t.Fatalf("telegram: %d %q (ждали %q)", w.Code, w.Header().Get("Location"), want)
 	}
 	// подделка
 	p.Set("id", "43")
@@ -181,6 +183,111 @@ func TestTelegramLogin(t *testing.T) {
 	r.ServeHTTP(w, httptest.NewRequest("GET", "/login/telegram?"+p.Encode(), nil))
 	if w.Code == 302 {
 		t.Fatal("подделанный Telegram принят")
+	}
+}
+
+func TestTelegramNewUserAttachesEmail(t *testing.T) {
+	h, r, fm := newHandler(t)
+	p := sign(map[string]string{"id": "77", "first_name": "Новый", "auth_date": strconv.FormatInt(time.Now().Unix(), 10)})
+	req := httptest.NewRequest("GET", "/login/telegram?"+p.Encode(), nil)
+	req.AddCookie(&http.Cookie{Name: "sso_return_to", Value: url.QueryEscape("/oauth2/auth?client_id=x")})
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+	rt := "/oauth2/auth?client_id=x"
+	loc := w.Header().Get("Location")
+	if w.Code != 302 || loc != "/login/email/required?return_to="+url.QueryEscape(rt) {
+		t.Fatalf("telegram: %d %q", w.Code, loc)
+	}
+	var sess *http.Cookie
+	for _, c := range w.Result().Cookies() {
+		if c.Name == oidc.SessionCookie {
+			sess = c
+		}
+	}
+	if sess == nil {
+		t.Fatal("нет сессии после Telegram")
+	}
+
+	// страница ввода почты
+	req = httptest.NewRequest("GET", loc, nil)
+	req.AddCookie(sess)
+	w = httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+	body := w.Body.String()
+	if w.Code != 200 || !strings.Contains(body, `action="/login/email/required"`) {
+		t.Fatalf("required: %d %s", w.Code, body)
+	}
+	m := regexp.MustCompile(`name="csrf" value="([^"]+)"`).FindStringSubmatch(body)
+	if m == nil {
+		t.Fatal("нет csrf на странице")
+	}
+	csrf := m[1]
+	var csrfCookie *http.Cookie
+	for _, c := range w.Result().Cookies() {
+		if c.Name == "sso_csrf" {
+			csrfCookie = c
+		}
+	}
+	if csrfCookie == nil {
+		t.Fatal("нет csrf-cookie")
+	}
+
+	// ввод почты — письмо
+	form := url.Values{"email": {" New@Example.com "}, "csrf": {csrf}, "return_to": {rt}}
+	req = httptest.NewRequest("POST", "/login/email/required", strings.NewReader(form.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.AddCookie(sess)
+	req.AddCookie(csrfCookie)
+	w = httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+	if w.Code != 200 {
+		t.Fatalf("required send: %d", w.Code)
+	}
+	var mailMsg [2]string
+	select {
+	case mailMsg = <-fm.sent:
+	case <-time.After(2 * time.Second):
+		t.Fatal("письмо не отправлено")
+	}
+	if mailMsg[0] != "new@example.com" {
+		t.Fatalf("адрес: %q", mailMsg[0])
+	}
+	link := regexp.MustCompile(`https://sso\.dieza\.net/login/email/verify\?[^\s]+`).FindString(mailMsg[1])
+	if link == "" {
+		t.Fatalf("нет ссылки: %s", mailMsg[1])
+	}
+	u, _ := url.Parse(link)
+
+	// подтверждение
+	req = httptest.NewRequest("GET", u.RequestURI(), nil)
+	w = httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+	body = w.Body.String()
+	m = regexp.MustCompile(`name="csrf" value="([^"]+)"`).FindStringSubmatch(body)
+	if m == nil {
+		t.Fatalf("нет csrf на подтверждении: %s", body)
+	}
+	var csrfCookie2 *http.Cookie
+	for _, c := range w.Result().Cookies() {
+		if c.Name == "sso_csrf" {
+			csrfCookie2 = c
+		}
+	}
+	form = url.Values{"token": {u.Query().Get("token")}, "return_to": {rt}, "csrf": {m[1]}}
+	req = httptest.NewRequest("POST", "/login/email/verify", strings.NewReader(form.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.AddCookie(csrfCookie2)
+	w = httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+	if w.Code != 302 || w.Header().Get("Location") != rt {
+		t.Fatalf("attach verify: %d %q", w.Code, w.Header().Get("Location"))
+	}
+	usr, err := h.st.FindUserByIdentity(context.Background(), "telegram", "77")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if usr.Email != "new@example.com" || !usr.EmailVerified || usr.EmailRequired {
+		t.Fatalf("после привязки: email=%q verified=%v required=%v", usr.Email, usr.EmailVerified, usr.EmailRequired)
 	}
 }
 

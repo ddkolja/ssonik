@@ -15,6 +15,8 @@ type loginData struct {
 
 type confirmData struct{ Token, ReturnTo, CSRF string }
 
+type requiredData struct{ CSRF, ReturnTo, Email, Error string }
+
 const baseCSS = `body{font:16px/1.5 system-ui,sans-serif;background:#f4f5f7;margin:0;display:grid;place-items:center;min-height:100vh}
 main{background:#fff;padding:32px;border-radius:16px;box-shadow:0 2px 12px #0001;max-width:360px;width:100%}
 h1{font-size:22px;margin:0 0 20px}a.btn,button{display:block;width:100%;box-sizing:border-box;padding:12px;margin:10px 0;border:1px solid #d0d4da;border-radius:10px;background:#fff;font:inherit;text-align:center;text-decoration:none;color:#111;cursor:pointer}
@@ -45,6 +47,17 @@ var confirmTpl = template.Must(template.New("confirm").Parse(`<!doctype html><ht
 <input type="hidden" name="token" value="{{.Token}}"><input type="hidden" name="return_to" value="{{.ReturnTo}}"><input type="hidden" name="csrf" value="{{.CSRF}}">
 <button type="submit">Войти в DIEZA.NET</button></form></main></body></html>`))
 
+var requiredTpl = template.Must(template.New("required").Parse(`<!doctype html><html lang="ru"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>Почта — DIEZA.NET</title><style>` + baseCSS + `</style></head><body><main>
+<h1>Укажите почту</h1>
+<p>Почта нужна, чтобы вход через Google, Apple или почту вёл в этот же аккаунт, а не создавал новый.</p>
+{{if .Error}}<p style="color:#b91c1c">{{.Error}}</p>{{end}}
+<form method="post" action="/login/email/required">
+<input type="email" name="email" placeholder="Электронная почта" value="{{.Email}}" required autocomplete="email">
+<input type="hidden" name="csrf" value="{{.CSRF}}">
+<input type="hidden" name="return_to" value="{{.ReturnTo}}">
+<button type="submit">Сохранить почту</button></form></main></body></html>`))
+
 func renderPage(w http.ResponseWriter, t *template.Template, data any) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
@@ -55,3 +68,6 @@ func renderPage(w http.ResponseWriter, t *template.Template, data any) {
 func renderLogin(w http.ResponseWriter, d loginData)     { renderPage(w, loginTpl, d) }
 func renderSent(w http.ResponseWriter)                   { renderPage(w, sentTpl, nil) }
 func renderConfirm(w http.ResponseWriter, d confirmData) { renderPage(w, confirmTpl, d) }
+func renderRequired(w http.ResponseWriter, d requiredData) {
+	renderPage(w, requiredTpl, d)
+}

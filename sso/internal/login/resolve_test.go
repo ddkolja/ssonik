@@ -3,6 +3,7 @@ package login
 import (
 	"context"
 	"os"
+	"strconv"
 	"sync"
 	"testing"
 	"time"
@@ -79,7 +80,7 @@ func TestResolveRace(t *testing.T) {
 					t.Error(err)
 					return
 				}
-				ids[i] = u.ID
+				ids[i] = strconv.FormatInt(u.ID, 10)
 			}()
 		}
 		wg.Wait()
@@ -98,7 +99,7 @@ func TestResolveRace(t *testing.T) {
 	}
 	// гонка двух провайдеров с одной подтверждённой почтой
 	var wg sync.WaitGroup
-	res := make([]string, 2)
+	res := make([]int64, 2)
 	for i, p := range []string{"google", "email"} {
 		wg.Add(1)
 		go func() {

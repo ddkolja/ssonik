@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"errors"
 	"strings"
 	"time"
@@ -21,7 +22,8 @@ var (
 const loginTokenTTL = 15 * time.Minute
 
 type User struct {
-	ID            string
+	ID            int64
+	Subject       string
 	Email         string
 	EmailVerified bool
 	EmailRequired bool
@@ -43,11 +45,19 @@ func hashToken(raw string) []byte {
 	return h[:]
 }
 
+func newSubject() string {
+	b := make([]byte, 16)
+	if _, err := rand.Read(b); err != nil {
+		panic(err)
+	}
+	return hex.EncodeToString(b)
+}
+
 func normEmail(e string) string { return strings.ToLower(strings.TrimSpace(e)) }
 
 // --- сессии SSO ---
 
-func (s *Store) CreateSession(ctx context.Context, userID string, ttl time.Duration) (token, csrf string, err error) {
+func (s *Store) CreateSession(ctx context.Context, userID int64, ttl time.Duration) (token, csrf string, err error) {
 	raw, h, err := randToken()
 	if err != nil {
 		return "", "", err
@@ -64,11 +74,11 @@ func (s *Store) CreateSession(ctx context.Context, userID string, ttl time.Durat
 	return raw, csrf, nil
 }
 
-func (s *Store) Session(ctx context.Context, token string) (userID, csrf string, err error) {
-	err = s.pool.QueryRow(ctx, `SELECT user_id::text, csrf FROM sso_session WHERE token_hash=$1 AND expires_at>now()`,
+func (s *Store) Session(ctx context.Context, token string) (userID int64, csrf string, err error) {
+	err = s.pool.QueryRow(ctx, `SELECT user_id, csrf FROM sso_session WHERE token_hash=$1 AND expires_at>now()`,
 		hashToken(token)).Scan(&userID, &csrf)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return "", "", ErrTokenInvalid
+		return 0, "", ErrTokenInvalid
 	}
 	return userID, csrf, err
 }
@@ -77,28 +87,28 @@ func (s *Store) DeleteSession(ctx context.Context, token string) error {
 	return s.exec(ctx, `DELETE FROM sso_session WHERE token_hash=$1`, hashToken(token))
 }
 
-func (s *Store) DeleteUserSessions(ctx context.Context, userID string) error {
+func (s *Store) DeleteUserSessions(ctx context.Context, userID int64) error {
 	return s.exec(ctx, `DELETE FROM sso_session WHERE user_id=$1`, userID)
 }
 
 // --- одноразовые ссылки входа по почте ---
 
 func (s *Store) CreateLoginToken(ctx context.Context, email string) (string, error) {
-	return s.createLoginToken(ctx, email, "")
+	return s.createLoginToken(ctx, email, 0)
 }
 
 // CreateLoginTokenForUser — ссылка, которая не входит в аккаунт по почте, а привязывает почту к userID.
-func (s *Store) CreateLoginTokenForUser(ctx context.Context, email, userID string) (string, error) {
+func (s *Store) CreateLoginTokenForUser(ctx context.Context, email string, userID int64) (string, error) {
 	return s.createLoginToken(ctx, email, userID)
 }
 
-func (s *Store) createLoginToken(ctx context.Context, email, userID string) (string, error) {
+func (s *Store) createLoginToken(ctx context.Context, email string, userID int64) (string, error) {
 	raw, h, err := randToken()
 	if err != nil {
 		return "", err
 	}
 	var uid any
-	if userID != "" {
+	if userID != 0 {
 		uid = userID
 	}
 	if err := s.exec(ctx, `INSERT INTO sso_login_token (token_hash, email, user_id, expires_at) VALUES ($1,$2,$3,$4)`,
@@ -108,36 +118,36 @@ func (s *Store) createLoginToken(ctx context.Context, email, userID string) (str
 	return raw, nil
 }
 
-// ConsumeLoginToken гасит токен и возвращает адрес; userID непустой, если токен привязывает почту.
-func (s *Store) ConsumeLoginToken(ctx context.Context, raw string) (email, userID string, err error) {
+// ConsumeLoginToken гасит токен и возвращает адрес; userID ненулевой, если токен привязывает почту.
+func (s *Store) ConsumeLoginToken(ctx context.Context, raw string) (email string, userID int64, err error) {
 	err = s.pool.QueryRow(ctx, `UPDATE sso_login_token SET used_at=now()
 		WHERE token_hash=$1 AND used_at IS NULL AND expires_at>now()
-		RETURNING email, coalesce(user_id::text,'')`, hashToken(raw)).Scan(&email, &userID)
+		RETURNING email, coalesce(user_id,0)`, hashToken(raw)).Scan(&email, &userID)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return "", "", ErrTokenInvalid
+		return "", 0, ErrTokenInvalid
 	}
 	return email, userID, err
 }
 
 // --- пользователи и идентичности ---
 
-const userCols = `id::text, coalesce(email,''), email_verified, email_required, name, legacy_wp_id`
+const userCols = `id, subject, coalesce(email,''), email_verified, email_required, name, legacy_wp_id`
 
 func scanUser(row pgx.Row) (*User, error) {
 	u := &User{}
-	err := row.Scan(&u.ID, &u.Email, &u.EmailVerified, &u.EmailRequired, &u.Name, &u.LegacyWPID)
+	err := row.Scan(&u.ID, &u.Subject, &u.Email, &u.EmailVerified, &u.EmailRequired, &u.Name, &u.LegacyWPID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, ErrNotFound
 	}
 	return u, err
 }
 
-func (s *Store) User(ctx context.Context, id string) (*User, error) {
+func (s *Store) User(ctx context.Context, id int64) (*User, error) {
 	return scanUser(s.pool.QueryRow(ctx, `SELECT `+userCols+` FROM sso_user WHERE id=$1 AND deleted_at IS NULL`, id))
 }
 
 func (s *Store) FindUserByIdentity(ctx context.Context, provider, subject string) (*User, error) {
-	return scanUser(s.pool.QueryRow(ctx, `SELECT u.id::text, coalesce(u.email,''), u.email_verified, u.email_required, u.name, u.legacy_wp_id
+	return scanUser(s.pool.QueryRow(ctx, `SELECT u.id, u.subject, coalesce(u.email,''), u.email_verified, u.email_required, u.name, u.legacy_wp_id
 		FROM sso_identity i JOIN sso_user u ON u.id=i.user_id
 		WHERE i.provider=$1 AND i.subject=$2 AND u.deleted_at IS NULL`, provider, subject))
 }
@@ -150,7 +160,7 @@ func (s *Store) FindUserByVerifiedEmail(ctx context.Context, email string) (*Use
 
 // SetUserEmailVerified записывает подтверждённую почту пользователя.
 // Если адрес уже занят другим пользователем, возвращает ErrEmailTaken.
-func (s *Store) SetUserEmailVerified(ctx context.Context, userID, email string) error {
+func (s *Store) SetUserEmailVerified(ctx context.Context, userID int64, email string) error {
 	err := s.exec(ctx, `UPDATE sso_user SET email=$2, email_verified=true, updated_at=now() WHERE id=$1`, userID, normEmail(email))
 	if isUnique(err) {
 		return ErrEmailTaken
@@ -163,7 +173,7 @@ func (s *Store) TouchIdentityLogin(ctx context.Context, provider, subject string
 }
 
 // UpsertIdentity привязывает идентичность к существующему пользователю.
-func (s *Store) UpsertIdentity(ctx context.Context, userID, provider, subject, email string, verified bool) error {
+func (s *Store) UpsertIdentity(ctx context.Context, userID int64, provider, subject, email string, verified bool) error {
 	return s.exec(ctx, `INSERT INTO sso_identity (provider, subject, user_id, email, email_verified)
 		VALUES ($1,$2,$3,nullif($4,''),$5)
 		ON CONFLICT (provider, subject) DO UPDATE SET email=EXCLUDED.email, email_verified=EXCLUDED.email_verified, last_login=now()`,
@@ -184,9 +194,9 @@ func (s *Store) CreateUserWithIdentity(ctx context.Context, provider, subject, e
 	if email != "" && verified {
 		mail = email
 	}
-	var id string
-	err = tx.QueryRow(ctx, `INSERT INTO sso_user (email, email_verified, email_required, name) VALUES ($1,$2,$3,$4) RETURNING id::text`,
-		mail, mail != nil, !verified, name).Scan(&id)
+	var id int64
+	err = tx.QueryRow(ctx, `INSERT INTO sso_user (subject, email, email_verified, email_required, name) VALUES ($1,$2,$3,$4,$5) RETURNING id`,
+		newSubject(), mail, mail != nil, !verified, name).Scan(&id)
 	if err != nil {
 		if isUnique(err) && mail != nil {
 			return nil, ErrEmailTaken
@@ -211,7 +221,7 @@ func (s *Store) CreateUserWithIdentity(ctx context.Context, provider, subject, e
 var ErrEmailTaken = errors.New("почта уже занята другим пользователем")
 
 // EmailTaken — адрес занят другим пользователем (кроме exceptUserID).
-func (s *Store) EmailTaken(ctx context.Context, email, exceptUserID string) (bool, error) {
+func (s *Store) EmailTaken(ctx context.Context, email string, exceptUserID int64) (bool, error) {
 	var taken bool
 	err := s.pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM sso_user WHERE email=$1 AND id<>$2 AND deleted_at IS NULL)`,
 		normEmail(email), exceptUserID).Scan(&taken)
@@ -220,7 +230,7 @@ func (s *Store) EmailTaken(ctx context.Context, email, exceptUserID string) (boo
 
 // AttachEmail привязывает подтверждённую почту к уже существующему пользователю (регистрация без почты).
 // Почту, занятую другим аккаунтом, не перехватываем: ErrEmailTaken.
-func (s *Store) AttachEmail(ctx context.Context, userID, email string) error {
+func (s *Store) AttachEmail(ctx context.Context, userID int64, email string) error {
 	email = normEmail(email)
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
@@ -254,8 +264,8 @@ func (s *Store) AttachEmail(ctx context.Context, userID, email string) error {
 		}
 		return err
 	}
-	var owner string
-	if err := tx.QueryRow(ctx, `SELECT user_id::text FROM sso_identity WHERE provider='email' AND subject=$1`, email).Scan(&owner); err != nil {
+	var owner int64
+	if err := tx.QueryRow(ctx, `SELECT user_id FROM sso_identity WHERE provider='email' AND subject=$1`, email).Scan(&owner); err != nil {
 		return err
 	}
 	if owner != userID {

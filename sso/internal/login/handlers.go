@@ -74,7 +74,7 @@ func (h *Handler) setCookie(w http.ResponseWriter, name, value string, maxAge in
 }
 
 // startSession создаёт сессию SSO и ставит cookie.
-func (h *Handler) startSession(w http.ResponseWriter, r *http.Request, userID string) error {
+func (h *Handler) startSession(w http.ResponseWriter, r *http.Request, userID int64) error {
 	tok, _, err := h.st.CreateSession(r.Context(), userID, h.cfg.SessionTTL)
 	if err != nil {
 		return err
@@ -220,7 +220,7 @@ func (h *Handler) emailVerify(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Ссылка недействительна или устарела. Запросите новую.", http.StatusBadRequest)
 		return
 	}
-	if uid != "" {
+	if uid != 0 {
 		// ссылка привязки почты к уже вошедшему пользователю (регистрация без почты)
 		if err := h.st.AttachEmail(r.Context(), uid, email); err != nil {
 			if errors.Is(err, store.ErrEmailTaken) {

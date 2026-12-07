@@ -15,8 +15,8 @@ func TestLoginTokenSingleUse(t *testing.T) {
 		t.Fatal(err)
 	}
 	email, uid, err := s.ConsumeLoginToken(ctx, raw)
-	if err != nil || email != "a@example.com" || uid != "" {
-		t.Fatalf("email=%q uid=%q err=%v", email, uid, err)
+	if err != nil || email != "a@example.com" || uid != 0 {
+		t.Fatalf("email=%q uid=%d err=%v", email, uid, err)
 	}
 	if _, _, err := s.ConsumeLoginToken(ctx, raw); !errors.Is(err, ErrTokenInvalid) {
 		t.Fatalf("повторное использование: %v", err)

@@ -86,7 +86,7 @@ func newEnv(t *testing.T) *env {
 		t.Fatal(err)
 	}
 	s := NewServer(cfg, st, keys)
-	return &env{srv: s, st: st, pool: pool, sess: tok, uid: u.ID, keys: keys, cfg: cfg, seedC: seed}
+	return &env{srv: s, st: st, pool: pool, sess: tok, uid: u.Subject, keys: keys, cfg: cfg, seedC: seed}
 }
 
 func challenge(v string) string {

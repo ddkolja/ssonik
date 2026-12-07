@@ -80,8 +80,9 @@ func (s *Server) currentUser(r *http.Request) *store.User {
 
 func (s *Server) newSession(u *store.User, scopes fosite.Arguments) *Session {
 	now := time.Now().UTC()
+	subj := u.Subject
 	sess := NewSession()
-	sess.DefaultSession.Subject = u.ID
+	sess.DefaultSession.Subject = subj
 	extra := map[string]interface{}{"roles": []string{}}
 	if scopes.Has("email") {
 		extra["email"] = u.Email
@@ -91,9 +92,9 @@ func (s *Server) newSession(u *store.User, scopes fosite.Arguments) *Session {
 		extra["name"] = u.Name
 	}
 	sess.DefaultSession.Claims = &jwt.IDTokenClaims{
-		Subject: u.ID, Issuer: s.cfg.Issuer, AuthTime: now, RequestedAt: now, IssuedAt: now, Extra: extra,
+		Subject: subj, Issuer: s.cfg.Issuer, AuthTime: now, RequestedAt: now, IssuedAt: now, Extra: extra,
 	}
-	sess.JWTClaims = &jwt.JWTClaims{Subject: u.ID, Issuer: s.cfg.Issuer, Extra: copyMap(extra)}
+	sess.JWTClaims = &jwt.JWTClaims{Subject: subj, Issuer: s.cfg.Issuer, Extra: copyMap(extra)}
 	return sess
 }
 

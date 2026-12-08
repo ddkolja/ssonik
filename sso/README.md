@@ -11,7 +11,6 @@ sso/cmd/sso            serve | client add|list | key rotate | version
 sso/internal/{oidc,store,login,mail,httpapi,config}
 sso/schema.hcl         декларативная схема — источник истины (Atlas)
 sso/internal/store/schema.sql  схема для тестов (генерируется из HCL)
-sso/data/              SQL импорта/связки данных (применяются вручную, с бэкапом)
 sso/deploy/            systemd, nginx, ручной deploy.sh, ci/ — автодеплой
 .github/workflows/     ci-cd.yml (тесты → сборка → выкладка), rollback.yml
 ```

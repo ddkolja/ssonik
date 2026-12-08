@@ -194,4 +194,4 @@ flowchart LR
 7. Legacy-маршруты OMR (`OMR_LEGACY_SSO`) не выключены.
 8. Google/Apple: креды не заведены; кнопки скрыты.
 
-Полный перечень с критериями — `docs/AUDIT.md`; последовательность работ — `docs/implementation-plan.md`.
+Полный перечень с критериями — `docs/AUDIT.md`; последовательность работ — `docs/AUDIT.md` (§8).

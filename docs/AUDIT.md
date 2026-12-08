@@ -31,7 +31,7 @@
 
 ## 2. Что и как проверялось
 
-Читались: весь Go-код (4403 строки), `schema.hcl`, `schema.sql`, `ci-cd.yml`, `rollback.yml`, серверные скрипты деплоя, systemd/nginx-конфиги, README и `docs/ARCHITECTURE.md`; выборочно — прежний аудит и `docs/implementation-plan.md`.
+Читались: весь Go-код (4403 строки), `schema.hcl`, `schema.sql`, `ci-cd.yml`, `rollback.yml`, серверные скрипты деплоя, systemd/nginx-конфиги, README и `docs/ARCHITECTURE.md`; выборочно — прежний аудит и план реализации (удалён 08.12.2026).
 
 Выполнено:
 

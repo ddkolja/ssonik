@@ -150,7 +150,7 @@ flowchart LR
 
 ## 7. База данных
 
-Таблицы, связи, индексы и ER-диаграмма — `docs/DATABASE.md`.
+Таблицы, связи и индексы — `docs/DATABASE.md`; ER-диаграмма — `docs/ERD.md`.
 
 ---
 

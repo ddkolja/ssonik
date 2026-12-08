@@ -64,5 +64,5 @@ SSO_TEST_DATABASE_URL='postgres://…/dieza_sso_test?sslmode=disable' make check
 ## 8. Документация
 
 - Документация описывает фактическое состояние и обновляется вместе с изменением.
-- Архитектура — `docs/ARCHITECTURE.md`, база данных — `docs/DATABASE.md`, находки и их статусы — `docs/AUDIT.md`, план работ — `docs/implementation-plan.md`.
-- Новые `.md` не заводить: дописывать существующие. Новый аудит — в `docs/AUDIT.md`, новый план — в `docs/implementation-plan.md`.
+- Архитектура — `docs/ARCHITECTURE.md`, база данных — `docs/DATABASE.md`, ER-диаграмма — `docs/ERD.md`, находки и их статусы — `docs/AUDIT.md`, план работ — `docs/AUDIT.md` (§8).
+- Новые `.md` не заводить: дописывать существующие. Новый аудит и новый план — в `docs/AUDIT.md`; ER-диаграмма — в `docs/ERD.md`.

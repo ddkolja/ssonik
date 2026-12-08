@@ -13,6 +13,8 @@ sso/schema.hcl         декларативная схема — источни�
 sso/internal/store/schema.sql  схема для тестов (генерируется из HCL)
 sso/deploy/            systemd, nginx, ручной deploy.sh, ci/ — автодеплой
 .github/workflows/     ci-cd.yml (тесты → сборка → выкладка), rollback.yml
+AGENTS.md              правила проекта (обязательны)
+docs/                  ARCHITECTURE, DATABASE, ERD, AUDIT — фактическое состояние
 ```
 
 ## Конфигурация

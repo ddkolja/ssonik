@@ -84,7 +84,7 @@ SSO_TEST_DATABASE_URL='postgres://…/dieza_sso_test?sslmode=disable' make check
 
 ## 8. Процесс изменения схемы и кода
 
-- **Push в `main` выкладывает на прод** (кроме правок только в `docs/**` и `*.md`). Коммит и push — по просьбе владельца.
+- **Push в `main` выкладывает на прод** (кроме правок только в `docs/**` и `*.md`).
 - Выкладка только через CI; `sso/deploy/deploy.sh` — аварийный путь, схему не применяет.
 - Изменения схемы — expand/contract: откат возвращает только код.
 - Разрушающие изменения блокируются без `/opt/dieza-sso/deploy/atlas/ALLOW_DESTRUCTIVE` (первая строка — причина).
